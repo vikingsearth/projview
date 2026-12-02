@@ -227,6 +227,12 @@ body {
 .crumb.dir:hover { color: var(--text); background: var(--surface0); }
 .crumb.current { color: var(--text); font-weight: 500; }
 .crumb-sep { color: var(--overlay); opacity: 0.55; }
+.crumb-copy {
+  display: inline-flex; align-items: center; background: none; border: none; cursor: pointer;
+  color: var(--overlay); padding: 3px; margin-left: 2px; border-radius: 6px;
+}
+.crumb-copy svg { width: 13px; height: 13px; }
+.crumb-copy:hover { color: var(--text); background: var(--surface0); }
 
 #content { max-width: 880px; margin: 0 auto; padding: 30px 48px 90px; }
 
