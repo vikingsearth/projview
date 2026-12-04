@@ -586,6 +586,11 @@ test('rename refuses paths, clashes, names projview would hide, and anything out
     assert.equal((await rn('../a.md', 'z.md')).status, 404);
     assert.equal((await rn('', 'z')).status, 400);
     assert.equal((await rn('a.md', 'a.md')).status, 200);           // a no-op, not a clash
+    // an odd spelling of a path is the same file: its comments still move
+    await jpost(`${base}/api/comments`, { file: 'dir/c.md', body: 'note' });
+    const odd = await rn('./dir//c.md', 'd.md');
+    assert.deepEqual(odd.body, { from: 'dir/c.md', to: 'dir/d.md', dir: false });
+    assert.equal((await jget(`${base}/api/comments?file=dir/d.md`)).length, 1);
   }, { port: 42020 });
   await withRoot({ 'a.md': 'a' }, async ({ root, port }) => {
     linkSync(path.join(root, 'a.md'), path.join(root, 'b.md'));    // same inode, another name
