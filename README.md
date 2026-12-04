@@ -42,6 +42,7 @@ projview /path/to/notes --no-open
 | live reload | edit a file, the browser updates |
 | source editor | `edit` (or press `e`) opens the raw text beside a live preview; `⌘S` saves to disk. local runs only - read-only when exposed on a network |
 | history | the last 5 earlier versions of each file - from any change, not just projview's editor - to view and restore. kept until projview stops, or across runs with `--persist` |
+| file actions | right-click a tree row: open in Finder / File Explorer, rename, copy relative or absolute path, reindex. double-click a row, or click the file name in the breadcrumb, to rename in place - comments and history follow the file. the breadcrumb's copy icon copies the relative path. local runs only, except copying a relative path |
 | ephemeral | in-memory by default; nothing written to disk, nothing left behind |
 
 see [samples/architecture.md](samples/architecture.md) for a mermaid demo.
