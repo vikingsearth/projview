@@ -80,6 +80,11 @@ const newVersion = (v) => ({
   replacedAt: v.replacedAt || Date.now(),
   content: v.content
 });
+// Where `file` lands when `from` (a file, or a dir and everything under it) is
+// renamed to `to`; null if the rename doesn't touch it.
+export const movedPath = (file, from, to) =>
+  file === from ? to : file.startsWith(from + '/') ? to + file.slice(from.length) : null;
+
 const versionMeta = ({ id, file, mtime, replacedAt, content }) => ({ id, file, mtime, replacedAt, size: Buffer.byteLength(content) });
 
 // Aggregate raw events into something a human / agent can read at a glance.
@@ -200,7 +205,15 @@ function inMemoryDocs(flush = async () => {}, flushVersions = flush) {
       events.push(newEvent(e));
       await flush();
     },
-    async usageStats() { return summarizeEvents(events); }
+    async usageStats() { return summarizeEvents(events); },
+    // a rename carries the file's comments and history with it
+    async renamePath(from, to) {
+      let c = 0, v = 0;
+      for (const x of comments.values()) { const n = movedPath(x.file, from, to); if (n) { x.file = n; c++; } }
+      for (const x of versions) { const n = movedPath(x.file, from, to); if (n) { x.file = n; v++; } }
+      if (c) await flush();
+      if (v) await flushVersions();
+    }
   };
 }
 
@@ -223,6 +236,7 @@ function memoryStore() {
     addVersion: docs.addVersion,
     listVersions: docs.listVersions,
     getVersion: docs.getVersion,
+    renamePath: docs.renamePath,
     async close() {},
     describe() { return 'in-memory (ephemeral - nothing persisted)'; }
   };
@@ -314,6 +328,7 @@ function superliteStore(root, persist) {
     async addVersion(v) { await ensure(); return docs.addVersion(v); },
     async listVersions(f) { await ensure(); return docs.listVersions(f); },
     async getVersion(id) { await ensure(); return docs.getVersion(id); },
+    async renamePath(from, to) { await ensure(); return docs.renamePath(from, to); },
     async close({ keep } = {}) {
       await settled();   // the last change lands before exit, persisted or not
       if (!persist && !keep) {
@@ -420,6 +435,15 @@ function sqliteAt(file, { cleanup }) {
     async getVersion(id) {
       const d = await open();
       return d.prepare('SELECT * FROM versions WHERE id = ?').get(id) || null;
+    },
+    // the file itself, then anything under it as a dir - prefix-compared, since
+    // LIKE would read a % or _ in a file name as a wildcard
+    async renamePath(from, to) {
+      const d = await open();
+      for (const t of ['comments', 'versions']) {
+        d.prepare(`UPDATE ${t} SET file = ? WHERE file = ?`).run(to, from);
+        d.prepare(`UPDATE ${t} SET file = ? || substr(file, ?) WHERE substr(file, 1, ?) = ?`).run(to, from.length + 1, from.length + 1, from + '/');
+      }
     },
     async close({ keep } = {}) {
       if (db) { db.close(); db = null; }
@@ -556,6 +580,13 @@ function postgresStore(url) {
       const c = await open();
       const { rows } = await c.query('SELECT * FROM projview_versions WHERE id = $1', [id]);
       return rows.length ? toVersion(rows[0]) : null;
+    },
+    async renamePath(from, to) {
+      const c = await open();
+      for (const t of ['projview_comments', 'projview_versions']) {
+        await c.query(`UPDATE ${t} SET file = $1 WHERE file = $2`, [to, from]);
+        await c.query(`UPDATE ${t} SET file = $1 || substr(file, $2::int) WHERE substr(file, 1, $3::int) = $4`, [to, from.length + 1, from.length + 1, from + '/']);
+      }
     },
     async close() { if (client) { await client.end(); client = null; } },   // never drop the user's tables
     describe() { return `custom/postgres ${redact(url)}`; }
