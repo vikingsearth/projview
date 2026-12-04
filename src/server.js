@@ -9,7 +9,7 @@ import chokidar from 'chokidar';
 import { buildTree, isHiddenPath, isIgnoredPath, isPreviewable } from './walk.js';
 import { renderFile, renderSource, renderBinary } from './render.js';
 import { readText, encodeLike } from './text.js';
-import { buildIndex, updateFile, removeFile, renameInIndex, search, indexedSource } from './search.js';
+import { buildIndex, updateFile, removeFile, renameInIndex, reindex, search, indexedSource } from './search.js';
 import { createStore, gitOrOsUser, isPersistent, VERSION_LIMIT } from './store.js';
 import { codeLang } from '../public/codetypes.js';
 
@@ -424,6 +424,25 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
       if (rel && !(await (isDir ? shownDir(rel) : editablePath(rel)))) { sendJson(res, { error: 'not something projview shows' }, 400); return; }
       reveal(abs, isDir);
       sendJson(res, { path: rel, dir: isDir });
+      return;
+    }
+
+    // --- re-read a file, a folder or (path '') everything from disk ---
+    // for when the watcher missed a change; local binds only - it's real work
+    if (pathname === '/api/reindex' && req.method === 'POST') {
+      if (!allowWrites) return denyWrite(res);
+      const body = await readBody(req);
+      if (!body || typeof body.path !== 'string') { sendJson(res, { error: 'path is required' }, 400); return; }
+      const rel = body.path.replace(/\/+$/, '');
+      if (rel) {
+        const abs = resolveInRoot(root, rel);
+        const st = abs ? await fsp.stat(abs).catch(() => null) : null;
+        if (!st) { sendJson(res, { error: 'not found' }, 404); return; }
+        if (!(await (st.isDirectory() ? shownDir(rel) : editablePath(rel)))) { sendJson(res, { error: 'not something projview shows' }, 400); return; }
+      }
+      const result = await reindex(rel, store, walkOpts);
+      broadcast('tree');
+      sendJson(res, { path: rel, ...result });
       return;
     }
 

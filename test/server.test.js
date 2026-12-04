@@ -612,3 +612,22 @@ test('reveal hands the absolute path to the file manager, for shown files and di
     assert.equal((await jpost(`http://127.0.0.1:${port}/api/reveal`, { path: 'a.md' })).status, 403);
   }, { port: 42050, host: '0.0.0.0', reveal: () => assert.fail('an exposed host never reveals') });
 });
+
+/* ---------- reindex ---------- */
+
+test('reindex re-reads what the watcher missed, under a path or everywhere', async () => {
+  await withRoot({ 'a.md': 'apple', 'dir/b.md': 'banana' }, async ({ root, port }) => {
+    const base = `http://127.0.0.1:${port}`;
+    const r = await jpost(`${base}/api/reindex`, { path: 'dir' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { path: 'dir', total: 1, removed: 0 });
+    assert.equal((await jpost(`${base}/api/reindex`, { path: '' })).body.total, 2);
+    assert.equal((await jpost(`${base}/api/reindex`, { path: 'a.md' })).body.total, 1);
+    assert.equal((await jpost(`${base}/api/reindex`, { path: 'nope' })).status, 404);
+    assert.equal((await jpost(`${base}/api/reindex`, { path: '../' })).status, 404);
+    assert.ok(root);
+  }, { port: 42060 });
+  await withRoot({ 'a.md': 'a' }, async ({ port }) => {
+    assert.equal((await jpost(`http://127.0.0.1:${port}/api/reindex`, { path: '' })).status, 403);
+  }, { port: 42070, host: '0.0.0.0' });
+});
