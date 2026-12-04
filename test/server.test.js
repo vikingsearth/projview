@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { startServer, isLoopbackHost, isLoopbackHostHeader } from '../src/server.js';
@@ -587,6 +587,11 @@ test('rename refuses paths, clashes, names projview would hide, and anything out
     assert.equal((await rn('', 'z')).status, 400);
     assert.equal((await rn('a.md', 'a.md')).status, 200);           // a no-op, not a clash
   }, { port: 42020 });
+  await withRoot({ 'a.md': 'a' }, async ({ root, port }) => {
+    linkSync(path.join(root, 'a.md'), path.join(root, 'b.md'));    // same inode, another name
+    const r = await jpost(`http://127.0.0.1:${port}/api/rename`, { path: 'a.md', name: 'b.md' });
+    assert.equal(r.status, 409, 'a hard link is a clash, not the file itself');
+  }, { port: 42025 });
   await withRoot({ 'a.md': 'a' }, async ({ port }) => {
     const r = await jpost(`http://127.0.0.1:${port}/api/rename`, { path: 'a.md', name: 'z.md' });
     assert.equal(r.status, 403);   // exposed host: read-only
