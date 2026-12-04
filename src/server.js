@@ -222,7 +222,12 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
 
     // --- file tree ---
     if (pathname === '/api/tree') {
-      sendJson(res, { root: path.basename(root) || root, tree: buildTree(root, walkOpts), version: VERSION, writable: allowWrites, persistent: isPersistent(storeConfig) });
+      sendJson(res, {
+        root: path.basename(root) || root, tree: buildTree(root, walkOpts), version: VERSION, writable: allowWrites, persistent: isPersistent(storeConfig),
+        // for "copy absolute path" and the file-manager label: local binds only,
+        // an exposed host never tells visitors where it lives on disk
+        ...(allowWrites && { rootPath: path.resolve(root), platform: process.platform })
+      });
       return;
     }
 
