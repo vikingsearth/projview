@@ -38,8 +38,11 @@ test('reindex re-reads changed files and drops gone ones, only under its prefix'
     rmSync(path.join(root, 'keep/b.md'));
     renameSync(path.join(root, 'other/c.md'), path.join(root, 'other/d.md'));
 
-    const r = await reindex('keep');
+    const kept = [];
+    const r = await reindex('keep', null, undefined, async (rel, before) => { kept.push([rel, before.content]); });
     assert.deepEqual(r, { total: 1, removed: 1 });
+    // what the watcher missed still becomes history: the delete, then the change
+    assert.deepEqual(kept, [['keep/b.md', 'bee'], ['keep/a.md', 'old text']]);
     assert.equal(indexedSource('keep/a.md').content, 'new text');
     assert.equal(indexedSource('keep/b.md'), null);
     assert.ok(indexedSource('other/c.md'), 'outside the prefix: left alone');

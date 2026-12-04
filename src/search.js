@@ -109,16 +109,26 @@ const isUnder = (rel, prefix) => !prefix || rel === prefix || rel.startsWith(pre
 
 // Re-read every file at or under `prefix` ('' = the whole root) from disk, and
 // drop entries for files that are gone - for when the watcher missed something.
-export async function reindex(prefix, store, opts) {
+// `keep(rel, before)` gets the text a missed change or delete replaced, as the
+// watcher would have, so it can become a version.
+export async function reindex(prefix, store, opts, keep = async () => {}) {
   if (!theRoot) return { total: 0, removed: 0 };
   const files = flattenFiles(buildTree(theRoot, opts)).filter((f) => isUnder(f.path, prefix));
   const seen = new Set(files.map((f) => f.path));
   let removed = 0;
   for (const rel of [...index.keys()]) {
-    if (isUnder(rel, prefix) && !seen.has(rel)) { index.delete(rel); await store?.remove(rel); removed++; }
+    if (!isUnder(rel, prefix) || seen.has(rel)) continue;
+    await keep(rel, indexedSource(rel));
+    index.delete(rel); await store?.remove(rel); removed++;
   }
+  const before = new Map(files.map((f) => [f.path, indexedSource(f.path)]));
   const entries = await mapLimit(files, READ_CONCURRENCY, (f) => updateFile(f.path));
-  for (const e of entries) if (e) await store?.update(e);
+  for (const e of entries) {
+    if (!e) continue;
+    await store?.update(e);
+    const b = before.get(e.path);
+    if (b && b.content !== e.content) await keep(e.path, b);
+  }
   return { total: files.length, removed };
 }
 
