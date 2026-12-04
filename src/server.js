@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
 import chokidar from 'chokidar';
 
 import { buildTree, isHiddenPath, isIgnoredPath, isPreviewable } from './walk.js';
@@ -126,7 +127,19 @@ function readBody(req, limit = 1_000_000) {
   });
 }
 
-export async function startServer(root, { port = 4321, host = '127.0.0.1', store: storeConfig } = {}) {
+// Show a file selected in its folder (or open a folder) in the OS file manager.
+// No shell: the path goes to the program as one argument.
+export function revealInOs(abs, isDir, platform = process.platform) {
+  const [cmd, args, verbatim] =
+    platform === 'darwin' ? ['open', isDir ? [abs] : ['-R', abs]]
+    : platform === 'win32' ? ['explorer.exe', [isDir ? `"${abs}"` : `/select,"${abs}"`], true]   // explorer wants /select,"C:\a b"
+    : ['xdg-open', [isDir ? abs : path.dirname(abs)]];                                            // no portable "select" on linux
+  const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: !!verbatim });
+  child.on('error', () => {});   // no file manager (a container, a headless box): nothing to show
+  child.unref();
+}
+
+export async function startServer(root, { port = 4321, host = '127.0.0.1', store: storeConfig, reveal = revealInOs } = {}) {
   const sseClients = new Set();
   const allowWrites = isLoopbackHost(host);   // comments are read-only on an exposed host
   const denyWrite = (res) => sendJson(res, { error: 'read-only: projview is exposed on a non-loopback host' }, 403);
@@ -394,6 +407,23 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
       try { await store.renamePath(from, to); } catch { /* the rename itself landed */ }
       broadcast('tree');
       sendJson(res, { from, to, dir: isDir });
+      return;
+    }
+
+    // --- open a file's folder (or a folder) in Finder / File Explorer ---
+    // local binds only: it acts on the machine projview runs on
+    if (pathname === '/api/reveal' && req.method === 'POST') {
+      if (!allowWrites) return denyWrite(res);
+      const body = await readBody(req);
+      if (!body || typeof body.path !== 'string') { sendJson(res, { error: 'path is required' }, 400); return; }
+      const rel = body.path.replace(/\/+$/, '');
+      const abs = resolveInRoot(root, rel);
+      const st = abs ? await fsp.stat(abs).catch(() => null) : null;
+      if (!st) { sendJson(res, { error: 'not found' }, 404); return; }
+      const isDir = st.isDirectory();
+      if (rel && !(await (isDir ? shownDir(rel) : editablePath(rel)))) { sendJson(res, { error: 'not something projview shows' }, 400); return; }
+      reveal(abs, isDir);
+      sendJson(res, { path: rel, dir: isDir });
       return;
     }
 

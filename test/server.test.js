@@ -142,7 +142,7 @@ async function withRoot(files, fn, opts = {}) {
     mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
     writeFileSync(path.join(root, rel), body);
   }
-  const srv = await startServer(root, { port: opts.port, host: opts.host || '127.0.0.1', store: { kind: 'memory' } });
+  const srv = await startServer(root, { port: opts.port, host: opts.host || '127.0.0.1', store: { kind: 'memory' }, reveal: opts.reveal });
   try { await fn({ root, port: srv.port, watching: srv.watching }); } finally { await srv.close(); rmSync(base, { recursive: true, force: true }); }
 }
 
@@ -591,4 +591,24 @@ test('rename refuses paths, clashes, names projview would hide, and anything out
     const r = await jpost(`http://127.0.0.1:${port}/api/rename`, { path: 'a.md', name: 'z.md' });
     assert.equal(r.status, 403);   // exposed host: read-only
   }, { port: 42030, host: '0.0.0.0' });
+});
+
+/* ---------- reveal in the OS file manager ---------- */
+
+test('reveal hands the absolute path to the file manager, for shown files and dirs only', async () => {
+  const calls = [];
+  await withRoot({ 'a.md': 'a', 'dir/b.md': 'b', 'node_modules/m.md': 'm' }, async ({ root, port }) => {
+    const base = `http://127.0.0.1:${port}`;
+    assert.equal((await jpost(`${base}/api/reveal`, { path: 'a.md' })).status, 200);
+    assert.equal((await jpost(`${base}/api/reveal`, { path: 'dir' })).status, 200);
+    assert.equal((await jpost(`${base}/api/reveal`, { path: '' })).status, 200);   // the root itself
+    assert.deepEqual(calls, [[path.join(root, 'a.md'), false], [path.join(root, 'dir'), true], [root, true]]);
+    assert.equal((await jpost(`${base}/api/reveal`, { path: 'node_modules/m.md' })).status, 400);
+    assert.equal((await jpost(`${base}/api/reveal`, { path: '../x' })).status, 404);
+    assert.equal((await jpost(`${base}/api/reveal`, { path: 'gone.md' })).status, 404);
+    assert.equal(calls.length, 3);
+  }, { port: 42040, reveal: (abs, isDir) => calls.push([abs, isDir]) });
+  await withRoot({ 'a.md': 'a' }, async ({ port }) => {
+    assert.equal((await jpost(`http://127.0.0.1:${port}/api/reveal`, { path: 'a.md' })).status, 403);
+  }, { port: 42050, host: '0.0.0.0', reveal: () => assert.fail('an exposed host never reveals') });
 });
