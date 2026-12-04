@@ -3,8 +3,7 @@
 import { $ } from './dom.js';
 import { state } from './store.js';
 import { revealDir } from './tree.js';
-import { toast } from './toast.js';
-import { copyText } from './clipboard.js';
+import { copyPath, editName, renamePath } from './fileops.js';
 import { SVG_COPY } from './icons.js';
 
 const breadcrumbEl = $('breadcrumb');
@@ -30,12 +29,21 @@ export function renderBreadcrumb(p, exists = true) {
 
     acc = acc ? `${acc}/${seg}` : seg;
     const isFile = i === parts.length - 1;
-    const crumb = document.createElement(isFile ? 'span' : 'button');
-    crumb.className = 'crumb' + (isFile ? ' current' : ' dir');
+    // the file's own name renames it on click - local runs, files that exist
+    const renamable = isFile && exists && state.writable;
+    const crumb = document.createElement(isFile && !renamable ? 'span' : 'button');
+    crumb.className = 'crumb' + (isFile ? ' current' : ' dir') + (renamable ? ' renamable' : '');
     crumb.textContent = seg;
     if (!isFile) {
       const dirPath = acc;
       crumb.addEventListener('click', () => revealDir(dirPath));
+    } else if (renamable) {
+      crumb.title = 'rename';
+      crumb.addEventListener('click', () => editName(crumb, {
+        name: seg, className: 'crumb-input',
+        commit: (name) => renamePath(p, name),
+        onEnd: () => crumb.focus()
+      }));
     }
     frag.appendChild(crumb);
   });
@@ -50,8 +58,6 @@ function copyButton(p) {
   btn.title = 'copy relative path';
   btn.setAttribute('aria-label', 'copy relative path');
   btn.innerHTML = SVG_COPY;
-  btn.addEventListener('click', async () => {
-    toast(await copyText(p) ? `copied ${p}` : 'could not copy - clipboard blocked');
-  });
+  btn.addEventListener('click', () => copyPath(p));
   return btn;
 }

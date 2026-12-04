@@ -226,6 +226,8 @@ body {
 .crumb.dir { cursor: pointer; }
 .crumb.dir:hover { color: var(--text); background: var(--surface0); }
 .crumb.current { color: var(--text); font-weight: 500; }
+.crumb.renamable { cursor: text; }
+.crumb.renamable:hover { background: var(--surface0); }
 .crumb-sep { color: var(--overlay); opacity: 0.55; }
 /* inline rename box - in the breadcrumb and in a tree row */
 .rename-input {
