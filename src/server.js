@@ -445,7 +445,7 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
         if (!st) { sendJson(res, { error: 'not found' }, 404); return; }
         if (!(await (st.isDirectory() ? shownDir(rel) : editablePath(rel)))) { sendJson(res, { error: 'not something projview shows' }, 400); return; }
       }
-      const result = await reindex(rel, store, walkOpts);
+      const result = await reindex(rel, store, walkOpts, keepVersion);
       broadcast('tree');
       sendJson(res, { path: rel, ...result });
       return;
