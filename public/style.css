@@ -226,7 +226,32 @@ body {
 .crumb.dir { cursor: pointer; }
 .crumb.dir:hover { color: var(--text); background: var(--surface0); }
 .crumb.current { color: var(--text); font-weight: 500; }
+.crumb.renamable { cursor: text; }
+.crumb.renamable:hover { background: var(--surface0); }
 .crumb-sep { color: var(--overlay); opacity: 0.55; }
+/* right-click menu (tree rows) */
+.ctx-menu {
+  position: fixed; z-index: 60; min-width: 210px; padding: 4px;
+  background: var(--mantle); border: 1px solid var(--surface1);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.ctx-item {
+  display: block; width: 100%; padding: 6px 10px; border: none; border-radius: var(--radius-sm);
+  background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.ctx-item:hover, .ctx-item:focus-visible { background: var(--surface0); outline: none; }
+.ctx-sep { height: 1px; margin: 4px 6px; background: var(--surface0); }
+
+/* inline rename box - in the breadcrumb and in a tree row */
+.rename-input {
+  font: inherit; color: var(--text); background: var(--base);
+  border: 1px solid var(--mauve); border-radius: var(--radius-sm);
+  padding: 1px 5px; outline: none; min-width: 0;
+}
+.rename-input:disabled { opacity: 0.6; }
+.crumb-input { font-weight: 500; }
+.row.renaming { cursor: default; background: var(--surface0); }
+.row.renaming .rename-input { flex: 1; font-size: 13px; }
 .crumb-copy {
   display: inline-flex; align-items: center; background: none; border: none; cursor: pointer;
   color: var(--overlay); padding: 3px; margin-left: 2px; border-radius: 6px;

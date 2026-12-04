@@ -3,13 +3,18 @@
 import { $ } from './dom.js';
 import { state } from './store.js';
 import { revealDir } from './tree.js';
-import { toast } from './toast.js';
+import { copyPath, editName, renamePath } from './fileops.js';
 import { SVG_COPY } from './icons.js';
 
 const breadcrumbEl = $('breadcrumb');
+let shownPath = null;
 
 // `exists` is false on the not-found page: no copy button for a path that isn't there.
 export function renderBreadcrumb(p, exists = true) {
+  // a live reload of the same file never wipes a name being typed (a disabled
+  // box is a rename being saved - its re-render is for the new path anyway)
+  if (p && p === shownPath && breadcrumbEl.querySelector('.rename-input:not(:disabled)')) return;
+  shownPath = p;
   if (!p) { breadcrumbEl.hidden = true; return; }
   breadcrumbEl.hidden = false;
   const parts = p.split('/');
@@ -29,12 +34,21 @@ export function renderBreadcrumb(p, exists = true) {
 
     acc = acc ? `${acc}/${seg}` : seg;
     const isFile = i === parts.length - 1;
-    const crumb = document.createElement(isFile ? 'span' : 'button');
-    crumb.className = 'crumb' + (isFile ? ' current' : ' dir');
+    // the file's own name renames it on click - local runs, files that exist
+    const renamable = isFile && exists && state.writable;
+    const crumb = document.createElement(isFile && !renamable ? 'span' : 'button');
+    crumb.className = 'crumb' + (isFile ? ' current' : ' dir') + (renamable ? ' renamable' : '');
     crumb.textContent = seg;
     if (!isFile) {
       const dirPath = acc;
       crumb.addEventListener('click', () => revealDir(dirPath));
+    } else if (renamable) {
+      crumb.title = 'rename';
+      crumb.addEventListener('click', () => editName(crumb, {
+        name: seg, className: 'crumb-input',
+        commit: (name) => renamePath(p, name),
+        onEnd: () => crumb.focus()
+      }));
     }
     frag.appendChild(crumb);
   });
@@ -49,34 +63,6 @@ function copyButton(p) {
   btn.title = 'copy relative path';
   btn.setAttribute('aria-label', 'copy relative path');
   btn.innerHTML = SVG_COPY;
-  btn.addEventListener('click', async () => {
-    toast(await copyText(p) ? `copied ${p}` : 'could not copy - clipboard blocked');
-  });
+  btn.addEventListener('click', () => copyPath(p));
   return btn;
-}
-
-// Copy synchronously first, inside the click: a hidden textarea + execCommand
-// needs no permission or secure context. The async clipboard API is the
-// backup - running it first could await a permission prompt long enough for
-// the click's user activation to lapse, and then neither path would work.
-async function copyText(text) {
-  if (copyViaTextarea(text)) return true;
-  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
-}
-
-// select() moves focus into the textarea; put it back where it was afterwards
-// so a keyboard user stays on the copy button.
-function copyViaTextarea(text) {
-  const prev = document.activeElement;
-  const ta = document.createElement('textarea');
-  ta.value = text;
-  ta.setAttribute('readonly', '');
-  ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
-  document.body.appendChild(ta);
-  ta.select();
-  let ok = false;
-  try { ok = document.execCommand('copy'); } catch { /* unsupported */ }
-  ta.remove();
-  prev?.focus?.({ preventScroll: true });
-  return ok;
 }

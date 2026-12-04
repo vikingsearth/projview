@@ -3,12 +3,13 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
 import chokidar from 'chokidar';
 
 import { buildTree, isHiddenPath, isIgnoredPath, isPreviewable } from './walk.js';
 import { renderFile, renderSource, renderBinary } from './render.js';
 import { readText, encodeLike } from './text.js';
-import { buildIndex, updateFile, removeFile, search, indexedSource } from './search.js';
+import { buildIndex, updateFile, removeFile, renameInIndex, reindex, search, indexedSource } from './search.js';
 import { createStore, gitOrOsUser, isPersistent, VERSION_LIMIT } from './store.js';
 import { codeLang } from '../public/codetypes.js';
 
@@ -71,6 +72,22 @@ function commentError(b) {
   return null;
 }
 
+// A tree path in the one form the index and store key it by, so './docs//a.md'
+// becomes 'docs/a.md', 'docs/' becomes 'docs' and the root is ''.
+function cleanRel(p) {
+  const n = path.posix.normalize(p || '.').replace(/\/+$/, '');
+  return n === '.' ? '' : n;
+}
+
+// Why a new file or folder name is unacceptable, or null. One name, renamed in
+// place: no separators, so a rename can never move something to another dir.
+function nameError(name) {
+  if (typeof name !== 'string' || !name || name !== name.trim()) return 'name must not be empty or start or end with a space';
+  if (name === '.' || name === '..' || /[/\\\0]/.test(name)) return 'name must be a single file name, not a path';
+  if (Buffer.byteLength(name) > 255) return 'name is too long';
+  return null;
+}
+
 function sendJson(res, obj, status = 200) {
   res.writeHead(status, { 'Content-Type': MIME['.json'] });
   res.end(JSON.stringify(obj));
@@ -117,7 +134,19 @@ function readBody(req, limit = 1_000_000) {
   });
 }
 
-export async function startServer(root, { port = 4321, host = '127.0.0.1', store: storeConfig } = {}) {
+// Show a file selected in its folder (or open a folder) in the OS file manager.
+// No shell: the path goes to the program as one argument.
+export function revealInOs(abs, isDir, platform = process.platform) {
+  const [cmd, args, verbatim] =
+    platform === 'darwin' ? ['open', isDir ? [abs] : ['-R', abs]]
+    : platform === 'win32' ? ['explorer.exe', [isDir ? `"${abs}"` : `/select,"${abs}"`], true]   // explorer wants /select,"C:\a b"
+    : ['xdg-open', [isDir ? abs : path.dirname(abs)]];                                            // no portable "select" on linux
+  const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: !!verbatim });
+  child.on('error', () => {});   // no file manager (a container, a headless box): nothing to show
+  child.unref();
+}
+
+export async function startServer(root, { port = 4321, host = '127.0.0.1', store: storeConfig, reveal = revealInOs } = {}) {
   const sseClients = new Set();
   const allowWrites = isLoopbackHost(host);   // comments are read-only on an exposed host
   const denyWrite = (res) => sendJson(res, { error: 'read-only: projview is exposed on a non-loopback host' }, 403);
@@ -141,6 +170,17 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
     // .env, a secret dir or (on an exposed host) code is refused like the target
     const realRel = path.relative(realRoot, real);
     if (!resolveInRoot(realRoot, realRel) || !isPreviewable(real, walkOpts) || isHiddenPath(realRel, walkOpts)) return null;
+    return abs;
+  };
+  // A dir the tree shows: inside the root on its real path too, and not one the
+  // walk skips (node_modules, .git, secret dirs, any dot-dir on an exposed host).
+  const shownDir = async (rel) => {
+    const abs = resolveInRoot(root, rel || '');
+    if (!abs || abs === root || isIgnoredPath(path.relative(root, abs), walkOpts)) return null;
+    let real;
+    try { real = await fsp.realpath(abs); } catch { return abs; }   // missing: a rename target
+    const realRel = path.relative(realRoot, real);
+    if (!resolveInRoot(realRoot, realRel) || isIgnoredPath(realRel, walkOpts)) return null;
     return abs;
   };
   // Code files are view-only: judged on the file a save would really write, so a
@@ -189,7 +229,12 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
 
     // --- file tree ---
     if (pathname === '/api/tree') {
-      sendJson(res, { root: path.basename(root) || root, tree: buildTree(root, walkOpts), version: VERSION, writable: allowWrites, persistent: isPersistent(storeConfig) });
+      sendJson(res, {
+        root: path.basename(root) || root, tree: buildTree(root, walkOpts), version: VERSION, writable: allowWrites, persistent: isPersistent(storeConfig),
+        // for "copy absolute path" and the file-manager label: local binds only,
+        // an exposed host never tells visitors where it lives on disk
+        ...(allowWrites && { rootPath: path.resolve(root), platform: process.platform })
+      });
       return;
     }
 
@@ -336,6 +381,83 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
         return;
       }
       sendJson(res, { error: 'use PATCH or DELETE' }, 405);
+      return;
+    }
+
+    // --- rename a file or dir in place: same folder, new name ---
+    // comments, history and the search index move with it; never overwrites
+    if (pathname === '/api/rename' && req.method === 'POST') {
+      if (!allowWrites) return denyWrite(res);
+      const body = await readBody(req);
+      if (!body || typeof body.path !== 'string' || !body.path) { sendJson(res, { error: 'path and name are required' }, 400); return; }
+      const err = nameError(body.name);
+      if (err) { sendJson(res, { error: err }, 400); return; }
+      const from = cleanRel(body.path);
+      const abs = resolveInRoot(root, from);
+      const st = abs && abs !== root ? await fsp.lstat(abs).catch(() => null) : null;
+      if (!st) { sendJson(res, { error: 'not found' }, 404); return; }
+      const isDir = st.isDirectory();
+      const shown = (rel) => (isDir ? shownDir(rel) : editablePath(rel));
+      if (!(await shown(from))) { sendJson(res, { error: 'not something projview shows' }, 400); return; }
+      const to = path.posix.join(path.posix.dirname(from), body.name);
+      if (to === from) { sendJson(res, { from, to, dir: isDir }); return; }
+      const toAbs = await shown(to);
+      if (!toAbs) { sendJson(res, { error: 'projview would hide it under that name' }, 400); return; }
+      // a case-only rename on a case-insensitive disk finds the file itself - fine.
+      // The names must match too: a hard link shares the inode, and rename()
+      // onto another link of the same file silently does nothing.
+      const there = await fsp.lstat(toAbs).catch(() => null);
+      const self = there && there.ino === st.ino && there.dev === st.dev && to.toLowerCase() === from.toLowerCase();
+      if (there && !self) { sendJson(res, { error: `"${body.name}" already exists` }, 409); return; }
+      // re-key first: the watcher's unlink of the old path then has no text to
+      // keep as a "deleted" version, and its add finds the text unchanged
+      renameInIndex(from, to);
+      try {
+        await fsp.rename(abs, toAbs);
+      } catch (e) {
+        renameInIndex(to, from);
+        sendJson(res, { error: `could not rename: ${e.code || e.message}` }, 500);
+        return;
+      }
+      try { await store.renamePath(from, to); } catch { /* the rename itself landed */ }
+      broadcast('tree');
+      sendJson(res, { from, to, dir: isDir });
+      return;
+    }
+
+    // --- open a file's folder (or a folder) in Finder / File Explorer ---
+    // local binds only: it acts on the machine projview runs on
+    if (pathname === '/api/reveal' && req.method === 'POST') {
+      if (!allowWrites) return denyWrite(res);
+      const body = await readBody(req);
+      if (!body || typeof body.path !== 'string') { sendJson(res, { error: 'path is required' }, 400); return; }
+      const rel = cleanRel(body.path);
+      const abs = resolveInRoot(root, rel);
+      const st = abs ? await fsp.stat(abs).catch(() => null) : null;
+      if (!st) { sendJson(res, { error: 'not found' }, 404); return; }
+      const isDir = st.isDirectory();
+      if (rel && !(await (isDir ? shownDir(rel) : editablePath(rel)))) { sendJson(res, { error: 'not something projview shows' }, 400); return; }
+      reveal(abs, isDir);
+      sendJson(res, { path: rel, dir: isDir });
+      return;
+    }
+
+    // --- re-read a file, a folder or (path '') everything from disk ---
+    // for when the watcher missed a change; local binds only - it's real work
+    if (pathname === '/api/reindex' && req.method === 'POST') {
+      if (!allowWrites) return denyWrite(res);
+      const body = await readBody(req);
+      if (!body || typeof body.path !== 'string') { sendJson(res, { error: 'path is required' }, 400); return; }
+      const rel = cleanRel(body.path);
+      if (rel) {
+        const abs = resolveInRoot(root, rel);
+        const st = abs ? await fsp.stat(abs).catch(() => null) : null;
+        if (!st) { sendJson(res, { error: 'not found' }, 404); return; }
+        if (!(await (st.isDirectory() ? shownDir(rel) : editablePath(rel)))) { sendJson(res, { error: 'not something projview shows' }, 400); return; }
+      }
+      const result = await reindex(rel, store, walkOpts, keepVersion);
+      broadcast('tree');
+      sendJson(res, { path: rel, ...result });
       return;
     }
 
