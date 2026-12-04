@@ -84,6 +84,8 @@ const newVersion = (v) => ({
 // renamed to `to`; null if the rename doesn't touch it.
 export const movedPath = (file, from, to) =>
   file === from ? to : file.startsWith(from + '/') ? to + file.slice(from.length) : null;
+// SQL substr counts characters; JS .length counts UTF-16 units (an emoji is 2)
+const charLength = (s) => [...s].length;
 
 const versionMeta = ({ id, file, mtime, replacedAt, content }) => ({ id, file, mtime, replacedAt, size: Buffer.byteLength(content) });
 
@@ -440,9 +442,10 @@ function sqliteAt(file, { cleanup }) {
     // LIKE would read a % or _ in a file name as a wildcard
     async renamePath(from, to) {
       const d = await open();
+      const n = charLength(from) + 1;
       for (const t of ['comments', 'versions']) {
         d.prepare(`UPDATE ${t} SET file = ? WHERE file = ?`).run(to, from);
-        d.prepare(`UPDATE ${t} SET file = ? || substr(file, ?) WHERE substr(file, 1, ?) = ?`).run(to, from.length + 1, from.length + 1, from + '/');
+        d.prepare(`UPDATE ${t} SET file = ? || substr(file, ?) WHERE substr(file, 1, ?) = ?`).run(to, n, n, from + '/');
       }
     },
     async close({ keep } = {}) {
@@ -583,9 +586,10 @@ function postgresStore(url) {
     },
     async renamePath(from, to) {
       const c = await open();
+      const n = charLength(from) + 1;
       for (const t of ['projview_comments', 'projview_versions']) {
         await c.query(`UPDATE ${t} SET file = $1 WHERE file = $2`, [to, from]);
-        await c.query(`UPDATE ${t} SET file = $1 || substr(file, $2::int) WHERE substr(file, 1, $3::int) = $4`, [to, from.length + 1, from.length + 1, from + '/']);
+        await c.query(`UPDATE ${t} SET file = $1 || substr(file, $2::int) WHERE substr(file, 1, $3::int) = $4`, [to, n, n, from + '/']);
       }
     },
     async close() { if (client) { await client.end(); client = null; } },   // never drop the user's tables
