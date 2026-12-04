@@ -4,7 +4,8 @@ import { $, esc, cssEsc } from './dom.js';
 import { SVG_FOLDER, fileIcon, fileKind } from './icons.js';
 import { state } from './store.js';
 import { openFile } from './viewer.js';
-import { editName, renamePath } from './fileops.js';
+import { editName, renamePath, revealPath, reindexPath, copyPath, absolutePath, fileManagerLabel } from './fileops.js';
+import { openMenu } from './contextmenu.js';
 
 const treeEl = $('tree');
 const fileCountEl = $('file-count');
@@ -70,6 +71,7 @@ function renderDir(node, kidEls) {
   });
 
   row.addEventListener('dblclick', (e) => { e.preventDefault(); startRename(node.path); });
+  row.addEventListener('contextmenu', (e) => rowMenu(e, node.path, row));
 
   wrap.appendChild(row);
   wrap.appendChild(kids);
@@ -86,6 +88,7 @@ function renderFileRow(node) {
     `<span class="label">${esc(node.name)}</span>`;
   row.addEventListener('click', () => openFile(node.path));
   row.addEventListener('dblclick', (e) => { e.preventDefault(); startRename(node.path); });
+  row.addEventListener('contextmenu', (e) => rowMenu(e, node.path, row));
   return row;
 }
 
@@ -143,4 +146,22 @@ export function startRename(p) {
       if (renderPending) renderTree();
     }
   });
+}
+
+// Right-click a row. Copying a relative path works everywhere; the rest acts
+// on the machine projview runs on, so it's offered on local runs only.
+function rowMenu(e, p, row) {
+  e.preventDefault();
+  const local = state.writable;
+  const abs = absolutePath(p);
+  const items = [
+    ...(local ? [{ label: fileManagerLabel(), run: () => revealPath(p) }, { label: 'Rename', run: () => startRename(p) }, '-'] : []),
+    { label: 'Copy Relative Path', run: () => copyPath(p) },
+    ...(abs ? [{ label: 'Copy Absolute Path', run: () => copyPath(abs) }] : []),
+    ...(local ? ['-', { label: 'Reindex…', run: () => reindexPath(p) }] : [])
+  ];
+  // from the keyboard (menu key, shift+F10) there's no pointer: open at the row
+  let { clientX: x, clientY: y } = e;
+  if (!x && !y) { const r = row.getBoundingClientRect(); x = r.left + 24; y = r.bottom; }
+  openMenu(x, y, items, row);
 }
