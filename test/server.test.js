@@ -537,3 +537,58 @@ test('writes need exactly application/json; malformed %-escapes answer 400', asy
     assert.equal((await rawReq(port, { method: 'DELETE', path: '/api/comments/%E0%A4%A' })).status, 400);
   }, { port: 42050 });
 });
+
+/* ---------- rename ---------- */
+
+const jpost = async (u, body) => {
+  const r = await fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: r.status, body: await r.json() };
+};
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('rename moves a file with its comments and history, and keeps no "deleted" version', async () => {
+  await withRoot({ 'old.md': 'one\n', 'dir/x.md': 'x\n' }, async ({ root, port, watching }) => {
+    const base = `http://127.0.0.1:${port}`;
+    await watching;
+    writeFileSync(path.join(root, 'old.md'), 'two\n');   // -> a version of "one"
+    assert.ok(await until(async () => (await jget(`${base}/api/versions?p=old.md`)).versions.length || null));
+    await jpost(`${base}/api/comments`, { file: 'old.md', body: 'note' });
+
+    const r = await jpost(`${base}/api/rename`, { path: 'old.md', name: 'new.md' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { from: 'old.md', to: 'new.md', dir: false });
+    assert.equal(readFileSync(path.join(root, 'new.md'), 'utf8'), 'two\n');
+    assert.equal((await jget(`${base}/api/comments?file=new.md`)).length, 1);
+    assert.equal((await jget(`${base}/api/versions?p=new.md`)).versions.length, 1);
+    assert.ok((await jget(`${base}/api/search?q=new.md`)).files.some((f) => f.path === 'new.md'));
+
+    await pause(400);   // let the watcher's unlink + add land
+    assert.equal((await jget(`${base}/api/versions?p=old.md`)).versions.length, 0, 'the old name gets no "deleted" version');
+    assert.equal((await jget(`${base}/api/versions?p=new.md`)).versions.length, 1, 'and the new name no extra one');
+
+    const d = await jpost(`${base}/api/rename`, { path: 'dir', name: 'folder' });
+    assert.deepEqual(d.body, { from: 'dir', to: 'folder', dir: true });
+    assert.equal(readFileSync(path.join(root, 'folder/x.md'), 'utf8'), 'x\n');
+  }, { port: 42010 });
+});
+
+test('rename refuses paths, clashes, names projview would hide, and anything outside what it shows', async () => {
+  await withRoot({ 'a.md': 'a', 'b.md': 'b', 'dir/c.md': 'c', 'node_modules/m.md': 'm' }, async ({ port }) => {
+    const base = `http://127.0.0.1:${port}`;
+    const rn = (p, name) => jpost(`${base}/api/rename`, { path: p, name });
+    assert.equal((await rn('a.md', 'b.md')).status, 409);           // never overwrites
+    assert.equal((await rn('a.md', 'dir/a.md')).status, 400);       // no moves
+    assert.equal((await rn('a.md', '..')).status, 400);
+    assert.equal((await rn('a.md', ' a.md')).status, 400);
+    assert.equal((await rn('a.md', 'a.txt')).status, 400);          // would drop out of the tree
+    assert.equal((await rn('dir', 'node_modules')).status, 400);    // a dir the walk skips
+    assert.equal((await rn('node_modules/m.md', 'n.md')).status, 400);
+    assert.equal((await rn('../a.md', 'z.md')).status, 404);
+    assert.equal((await rn('', 'z')).status, 400);
+    assert.equal((await rn('a.md', 'a.md')).status, 200);           // a no-op, not a clash
+  }, { port: 42020 });
+  await withRoot({ 'a.md': 'a' }, async ({ port }) => {
+    const r = await jpost(`http://127.0.0.1:${port}/api/rename`, { path: 'a.md', name: 'z.md' });
+    assert.equal(r.status, 403);   // exposed host: read-only
+  }, { port: 42030, host: '0.0.0.0' });
+});
