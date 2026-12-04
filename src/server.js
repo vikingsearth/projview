@@ -396,9 +396,12 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
       if (to === from) { sendJson(res, { from, to, dir: isDir }); return; }
       const toAbs = await shown(to);
       if (!toAbs) { sendJson(res, { error: 'projview would hide it under that name' }, 400); return; }
-      // a case-only rename on a case-insensitive disk finds the file itself - fine
+      // a case-only rename on a case-insensitive disk finds the file itself - fine.
+      // The names must match too: a hard link shares the inode, and rename()
+      // onto another link of the same file silently does nothing.
       const there = await fsp.lstat(toAbs).catch(() => null);
-      if (there && !(there.ino === st.ino && there.dev === st.dev)) { sendJson(res, { error: `"${body.name}" already exists` }, 409); return; }
+      const self = there && there.ino === st.ino && there.dev === st.dev && to.toLowerCase() === from.toLowerCase();
+      if (there && !self) { sendJson(res, { error: `"${body.name}" already exists` }, 409); return; }
       // re-key first: the watcher's unlink of the old path then has no text to
       // keep as a "deleted" version, and its add finds the text unchanged
       renameInIndex(from, to);
