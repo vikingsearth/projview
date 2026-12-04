@@ -631,3 +631,16 @@ test('reindex re-reads what the watcher missed, under a path or everywhere', asy
     assert.equal((await jpost(`http://127.0.0.1:${port}/api/reindex`, { path: '' })).status, 403);
   }, { port: 42070, host: '0.0.0.0' });
 });
+
+test('the tree tells a local client the root path and OS, and an exposed one neither', async () => {
+  await withRoot({ 'a.md': 'a' }, async ({ root, port }) => {
+    const t = await jget(`http://127.0.0.1:${port}/api/tree`);
+    assert.equal(t.rootPath, path.resolve(root));
+    assert.equal(t.platform, process.platform);
+  }, { port: 42080 });
+  await withRoot({ 'a.md': 'a' }, async ({ port }) => {
+    const t = await jget(`http://127.0.0.1:${port}/api/tree`);
+    assert.equal('rootPath' in t, false);
+    assert.equal('platform' in t, false);
+  }, { port: 42090, host: '0.0.0.0' });
+});
