@@ -185,16 +185,17 @@ for (const [name, make, cleanup] of versionBackends) {
   test(`${name} store moves comments and versions with a renamed file or dir`, async () => {
     const s = make();
     try {
-      for (const file of ['a.md', 'dir/b.md', 'dirx/c.md', 'd%_r/e.md']) {
+      for (const file of ['a.md', 'dir/b.md', 'dirx/c.md', 'd%_r/e.md', '📁f/g.md']) {
         await s.addComment({ file, body: `on ${file}` });
         await s.addVersion({ file, content: file, mtime: 1, replacedAt: 1 });
       }
       await s.renamePath('a.md', 'z.md');
       await s.renamePath('dir', 'new');       // a dir: everything under it moves
       await s.renamePath('d%_r', 'pct');      // LIKE wildcards in a name are literal
+      await s.renamePath('📁f', 'emo');       // an emoji is one SQL char, two JS units
 
       const files = (await s.listComments()).map((c) => c.file).sort();
-      assert.deepEqual(files, ['dirx/c.md', 'new/b.md', 'pct/e.md', 'z.md']);   // dirx shares a prefix, not the dir
+      assert.deepEqual(files, ['dirx/c.md', 'emo/g.md', 'new/b.md', 'pct/e.md', 'z.md']);   // dirx shares a prefix, not the dir
       assert.equal((await s.listVersions('z.md')).length, 1);
       assert.equal((await s.listVersions('new/b.md')).length, 1);
       assert.equal((await s.listVersions('a.md')).length, 0);
