@@ -4,6 +4,7 @@ import { $ } from './dom.js';
 import { state } from './store.js';
 import { revealDir } from './tree.js';
 import { toast } from './toast.js';
+import { copyText } from './clipboard.js';
 import { SVG_COPY } from './icons.js';
 
 const breadcrumbEl = $('breadcrumb');
@@ -53,30 +54,4 @@ function copyButton(p) {
     toast(await copyText(p) ? `copied ${p}` : 'could not copy - clipboard blocked');
   });
   return btn;
-}
-
-// Copy synchronously first, inside the click: a hidden textarea + execCommand
-// needs no permission or secure context. The async clipboard API is the
-// backup - running it first could await a permission prompt long enough for
-// the click's user activation to lapse, and then neither path would work.
-async function copyText(text) {
-  if (copyViaTextarea(text)) return true;
-  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
-}
-
-// select() moves focus into the textarea; put it back where it was afterwards
-// so a keyboard user stays on the copy button.
-function copyViaTextarea(text) {
-  const prev = document.activeElement;
-  const ta = document.createElement('textarea');
-  ta.value = text;
-  ta.setAttribute('readonly', '');
-  ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
-  document.body.appendChild(ta);
-  ta.select();
-  let ok = false;
-  try { ok = document.execCommand('copy'); } catch { /* unsupported */ }
-  ta.remove();
-  prev?.focus?.({ preventScroll: true });
-  return ok;
 }
