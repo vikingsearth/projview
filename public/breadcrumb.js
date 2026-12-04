@@ -8,7 +8,8 @@ import { SVG_COPY } from './icons.js';
 
 const breadcrumbEl = $('breadcrumb');
 
-export function renderBreadcrumb(p) {
+// `exists` is false on the not-found page: no copy button for a path that isn't there.
+export function renderBreadcrumb(p, exists = true) {
   if (!p) { breadcrumbEl.hidden = true; return; }
   breadcrumbEl.hidden = false;
   const parts = p.split('/');
@@ -37,7 +38,7 @@ export function renderBreadcrumb(p) {
     }
     frag.appendChild(crumb);
   });
-  frag.appendChild(copyButton(p));
+  if (exists) frag.appendChild(copyButton(p));
   breadcrumbEl.replaceChildren(frag);
 }
 
