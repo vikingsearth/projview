@@ -7,9 +7,14 @@ import { copyPath, editName, renamePath } from './fileops.js';
 import { SVG_COPY } from './icons.js';
 
 const breadcrumbEl = $('breadcrumb');
+let shownPath = null;
 
 // `exists` is false on the not-found page: no copy button for a path that isn't there.
 export function renderBreadcrumb(p, exists = true) {
+  // a live reload of the same file never wipes a name being typed (a disabled
+  // box is a rename being saved - its re-render is for the new path anyway)
+  if (p && p === shownPath && breadcrumbEl.querySelector('.rename-input:not(:disabled)')) return;
+  shownPath = p;
   if (!p) { breadcrumbEl.hidden = true; return; }
   breadcrumbEl.hidden = false;
   const parts = p.split('/');
