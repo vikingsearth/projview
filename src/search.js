@@ -2,7 +2,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { buildTree } from './walk.js';
 import { jsonDisplayText } from './render.js';
-import { createStore } from './store.js';
+import { createStore, movedPath } from './store.js';
 import { readText } from './text.js';
 
 // Files read at once while indexing - past the open-files limit, reads fail (EMFILE).
@@ -95,6 +95,32 @@ export async function updateFile(rel) {
 }
 
 export function removeFile(rel) { index.delete(rel); }
+
+// Re-key entries for a renamed file or dir, so search finds the new path at
+// once and the watcher's unlink of the old one has no text to keep as a version.
+export function renameInIndex(from, to) {
+  for (const [rel, item] of [...index]) {
+    const n = movedPath(rel, from, to);
+    if (n) { index.delete(rel); index.set(n, { ...item, path: n, name: n.split('/').pop() }); }
+  }
+}
+
+const isUnder = (rel, prefix) => !prefix || rel === prefix || rel.startsWith(prefix + '/');
+
+// Re-read every file at or under `prefix` ('' = the whole root) from disk, and
+// drop entries for files that are gone - for when the watcher missed something.
+export async function reindex(prefix, store, opts) {
+  if (!theRoot) return { total: 0, removed: 0 };
+  const files = flattenFiles(buildTree(theRoot, opts)).filter((f) => isUnder(f.path, prefix));
+  const seen = new Set(files.map((f) => f.path));
+  let removed = 0;
+  for (const rel of [...index.keys()]) {
+    if (isUnder(rel, prefix) && !seen.has(rel)) { index.delete(rel); await store?.remove(rel); removed++; }
+  }
+  const entries = await mapLimit(files, READ_CONCURRENCY, (f) => updateFile(f.path));
+  for (const e of entries) if (e) await store?.update(e);
+  return { total: files.length, removed };
+}
 
 // Subsequence fuzzy match. null if `q` isn't a subsequence of `text`, else a
 // score where contiguous runs and word-boundary hits are rewarded.
