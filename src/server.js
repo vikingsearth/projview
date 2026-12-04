@@ -8,7 +8,7 @@ import chokidar from 'chokidar';
 import { buildTree, isHiddenPath, isIgnoredPath, isPreviewable } from './walk.js';
 import { renderFile, renderSource, renderBinary } from './render.js';
 import { readText, encodeLike } from './text.js';
-import { buildIndex, updateFile, removeFile, search, indexedSource } from './search.js';
+import { buildIndex, updateFile, removeFile, renameInIndex, search, indexedSource } from './search.js';
 import { createStore, gitOrOsUser, isPersistent, VERSION_LIMIT } from './store.js';
 import { codeLang } from '../public/codetypes.js';
 
@@ -68,6 +68,15 @@ function commentError(b) {
     for (const k of Object.keys(a)) if (k !== 'type' && (!ANCHOR_FIELDS.has(k) || (a[k] !== null && typeof a[k] !== 'string'))) return `anchor.${k} must be a known string field`;
     if (JSON.stringify(a).length > 4_000) return 'anchor is too large';
   }
+  return null;
+}
+
+// Why a new file or folder name is unacceptable, or null. One name, renamed in
+// place: no separators, so a rename can never move something to another dir.
+function nameError(name) {
+  if (typeof name !== 'string' || !name || name !== name.trim()) return 'name must not be empty or start or end with a space';
+  if (name === '.' || name === '..' || /[/\\\0]/.test(name)) return 'name must be a single file name, not a path';
+  if (Buffer.byteLength(name) > 255) return 'name is too long';
   return null;
 }
 
@@ -141,6 +150,17 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
     // .env, a secret dir or (on an exposed host) code is refused like the target
     const realRel = path.relative(realRoot, real);
     if (!resolveInRoot(realRoot, realRel) || !isPreviewable(real, walkOpts) || isHiddenPath(realRel, walkOpts)) return null;
+    return abs;
+  };
+  // A dir the tree shows: inside the root on its real path too, and not one the
+  // walk skips (node_modules, .git, secret dirs, any dot-dir on an exposed host).
+  const shownDir = async (rel) => {
+    const abs = resolveInRoot(root, rel || '');
+    if (!abs || abs === root || isIgnoredPath(path.relative(root, abs), walkOpts)) return null;
+    let real;
+    try { real = await fsp.realpath(abs); } catch { return abs; }   // missing: a rename target
+    const realRel = path.relative(realRoot, real);
+    if (!resolveInRoot(realRoot, realRel) || isIgnoredPath(realRel, walkOpts)) return null;
     return abs;
   };
   // Code files are view-only: judged on the file a save would really write, so a
@@ -336,6 +356,44 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
         return;
       }
       sendJson(res, { error: 'use PATCH or DELETE' }, 405);
+      return;
+    }
+
+    // --- rename a file or dir in place: same folder, new name ---
+    // comments, history and the search index move with it; never overwrites
+    if (pathname === '/api/rename' && req.method === 'POST') {
+      if (!allowWrites) return denyWrite(res);
+      const body = await readBody(req);
+      if (!body || typeof body.path !== 'string' || !body.path) { sendJson(res, { error: 'path and name are required' }, 400); return; }
+      const err = nameError(body.name);
+      if (err) { sendJson(res, { error: err }, 400); return; }
+      const from = body.path.replace(/\/+$/, '');
+      const abs = resolveInRoot(root, from);
+      const st = abs && abs !== root ? await fsp.lstat(abs).catch(() => null) : null;
+      if (!st) { sendJson(res, { error: 'not found' }, 404); return; }
+      const isDir = st.isDirectory();
+      const shown = (rel) => (isDir ? shownDir(rel) : editablePath(rel));
+      if (!(await shown(from))) { sendJson(res, { error: 'not something projview shows' }, 400); return; }
+      const to = path.posix.join(path.posix.dirname(from), body.name);
+      if (to === from) { sendJson(res, { from, to, dir: isDir }); return; }
+      const toAbs = await shown(to);
+      if (!toAbs) { sendJson(res, { error: 'projview would hide it under that name' }, 400); return; }
+      // a case-only rename on a case-insensitive disk finds the file itself - fine
+      const there = await fsp.lstat(toAbs).catch(() => null);
+      if (there && !(there.ino === st.ino && there.dev === st.dev)) { sendJson(res, { error: `"${body.name}" already exists` }, 409); return; }
+      // re-key first: the watcher's unlink of the old path then has no text to
+      // keep as a "deleted" version, and its add finds the text unchanged
+      renameInIndex(from, to);
+      try {
+        await fsp.rename(abs, toAbs);
+      } catch (e) {
+        renameInIndex(to, from);
+        sendJson(res, { error: `could not rename: ${e.code || e.message}` }, 500);
+        return;
+      }
+      try { await store.renamePath(from, to); } catch { /* the rename itself landed */ }
+      broadcast('tree');
+      sendJson(res, { from, to, dir: isDir });
       return;
     }
 
