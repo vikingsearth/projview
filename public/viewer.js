@@ -40,7 +40,7 @@ export async function openFile(p, fragment, highlight) {
   state.currentPath = p;
   location.hash = encodeURIComponent(p);
   revealInTree(p);
-  renderBreadcrumb(p);
+  renderBreadcrumb(p, !!res?.ok);
 
   if (!res || !res.ok) {
     showNotFound(p);
