@@ -227,6 +227,16 @@ body {
 .crumb.dir:hover { color: var(--text); background: var(--surface0); }
 .crumb.current { color: var(--text); font-weight: 500; }
 .crumb-sep { color: var(--overlay); opacity: 0.55; }
+/* inline rename box - in the breadcrumb and in a tree row */
+.rename-input {
+  font: inherit; color: var(--text); background: var(--base);
+  border: 1px solid var(--mauve); border-radius: var(--radius-sm);
+  padding: 1px 5px; outline: none; min-width: 0;
+}
+.rename-input:disabled { opacity: 0.6; }
+.crumb-input { font-weight: 500; }
+.row.renaming { cursor: default; background: var(--surface0); }
+.row.renaming .rename-input { flex: 1; font-size: 13px; }
 .crumb-copy {
   display: inline-flex; align-items: center; background: none; border: none; cursor: pointer;
   color: var(--overlay); padding: 3px; margin-left: 2px; border-radius: 6px;
