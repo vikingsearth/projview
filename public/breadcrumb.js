@@ -55,10 +55,16 @@ function copyButton(p) {
   return btn;
 }
 
-// The async clipboard API needs a secure context and permission; plain-http
-// hosts and embedded browsers refuse it, so fall back to a hidden textarea.
+// Copy synchronously first, inside the click: a hidden textarea + execCommand
+// needs no permission or secure context. The async clipboard API is the
+// backup - running it first could await a permission prompt long enough for
+// the click's user activation to lapse, and then neither path would work.
 async function copyText(text) {
-  try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through */ }
+  if (copyViaTextarea(text)) return true;
+  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+}
+
+function copyViaTextarea(text) {
   const ta = document.createElement('textarea');
   ta.value = text;
   ta.setAttribute('readonly', '');
