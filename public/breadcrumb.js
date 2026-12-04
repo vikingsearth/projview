@@ -64,7 +64,10 @@ async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
 
+// select() moves focus into the textarea; put it back where it was afterwards
+// so a keyboard user stays on the copy button.
 function copyViaTextarea(text) {
+  const prev = document.activeElement;
   const ta = document.createElement('textarea');
   ta.value = text;
   ta.setAttribute('readonly', '');
@@ -74,5 +77,6 @@ function copyViaTextarea(text) {
   let ok = false;
   try { ok = document.execCommand('copy'); } catch { /* unsupported */ }
   ta.remove();
+  prev?.focus?.({ preventScroll: true });
   return ok;
 }
