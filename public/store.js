@@ -7,5 +7,7 @@ export const state = {
   rootName: 'projview',     // indexed root's display name
   writable: false,          // can this client create/edit comments + files? (loopback only)
   view: 'rendered',         // md / mmd: 'rendered' or 'raw' - sticks while browsing
-  persistent: false         // does the store keep comments + versions across runs?
+  persistent: false,        // does the store keep comments + versions across runs?
+  rootPath: null,           // the root on disk - local runs only (copy absolute path)
+  platform: null            // the server's OS - local runs only (Finder / File Explorer)
 };
