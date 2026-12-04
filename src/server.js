@@ -72,6 +72,13 @@ function commentError(b) {
   return null;
 }
 
+// A tree path in the one form the index and store key it by, so './docs//a.md'
+// becomes 'docs/a.md', 'docs/' becomes 'docs' and the root is ''.
+function cleanRel(p) {
+  const n = path.posix.normalize(p || '.').replace(/\/+$/, '');
+  return n === '.' ? '' : n;
+}
+
 // Why a new file or folder name is unacceptable, or null. One name, renamed in
 // place: no separators, so a rename can never move something to another dir.
 function nameError(name) {
@@ -385,7 +392,7 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
       if (!body || typeof body.path !== 'string' || !body.path) { sendJson(res, { error: 'path and name are required' }, 400); return; }
       const err = nameError(body.name);
       if (err) { sendJson(res, { error: err }, 400); return; }
-      const from = body.path.replace(/\/+$/, '');
+      const from = cleanRel(body.path);
       const abs = resolveInRoot(root, from);
       const st = abs && abs !== root ? await fsp.lstat(abs).catch(() => null) : null;
       if (!st) { sendJson(res, { error: 'not found' }, 404); return; }
@@ -424,7 +431,7 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
       if (!allowWrites) return denyWrite(res);
       const body = await readBody(req);
       if (!body || typeof body.path !== 'string') { sendJson(res, { error: 'path is required' }, 400); return; }
-      const rel = body.path.replace(/\/+$/, '');
+      const rel = cleanRel(body.path);
       const abs = resolveInRoot(root, rel);
       const st = abs ? await fsp.stat(abs).catch(() => null) : null;
       if (!st) { sendJson(res, { error: 'not found' }, 404); return; }
@@ -441,7 +448,7 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
       if (!allowWrites) return denyWrite(res);
       const body = await readBody(req);
       if (!body || typeof body.path !== 'string') { sendJson(res, { error: 'path is required' }, 400); return; }
-      const rel = body.path.replace(/\/+$/, '');
+      const rel = cleanRel(body.path);
       if (rel) {
         const abs = resolveInRoot(root, rel);
         const st = abs ? await fsp.stat(abs).catch(() => null) : null;
