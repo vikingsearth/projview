@@ -407,7 +407,10 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
       // The names must match too: a hard link shares the inode, and rename()
       // onto another link of the same file silently does nothing.
       const there = await fsp.lstat(toAbs).catch(() => null);
-      const self = there && there.ino === st.ino && there.dev === st.dev && to.toLowerCase() === from.toLowerCase();
+      // On a case-sensitive disk, a.md and A.md can be two links to one inode:
+      // the folder then lists the new name as its own entry.
+      const self = there && there.ino === st.ino && there.dev === st.dev && to.toLowerCase() === from.toLowerCase()
+        && !(await fsp.readdir(path.dirname(abs)).catch(() => [])).includes(body.name);
       if (there && !self) { sendJson(res, { error: `"${body.name}" already exists` }, 409); return; }
       // re-key first: the watcher's unlink of the old path then has no text to
       // keep as a "deleted" version, and its add finds the text unchanged
