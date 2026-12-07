@@ -463,7 +463,9 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
         if (!st) { sendJson(res, { error: 'not found' }, 404); return; }
         if (!(await (st.isDirectory() ? shownDir(rel) : editablePath(rel)))) { sendJson(res, { error: 'not something projview shows' }, 400); return; }
       }
-      const result = await reindex(rel, store, walkOpts, keepVersion);
+      // each file joins the watcher's queue, keyed by the absolute path chokidar gives
+      const queue = (r, fn) => enqueue(path.join(root, r), fn);
+      const result = await reindex(rel, store, walkOpts, { keep: keepVersion, queue });
       broadcast('tree');
       sendJson(res, { path: rel, ...result });
       return;
@@ -547,11 +549,13 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
   // one file's events run in order: concurrent handlers would read the same
   // "before" text, losing the in-between version of two quick changes
   const queues = new Map();
-  const serial = (fn) => (p, ...args) => {
-    const next = (queues.get(p) || Promise.resolve()).then(() => fn(p, ...args)).catch(() => {});
+  const enqueue = (p, fn) => {
+    const next = (queues.get(p) || Promise.resolve()).then(fn).catch(() => {});
     queues.set(p, next);
     next.then(() => { if (queues.get(p) === next) queues.delete(p); });
+    return next;
   };
+  const serial = (fn) => (p, ...args) => enqueue(p, () => fn(p, ...args));
   // chokidar drops (not defers) a change landing within 50ms of the last one
   // it emitted for that path, so a quick second write - a save right after an
   // outside edit - was never seen: no index update, no version, no reload.
