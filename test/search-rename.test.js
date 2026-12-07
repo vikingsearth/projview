@@ -39,7 +39,7 @@ test('reindex re-reads changed files and drops gone ones, only under its prefix'
     renameSync(path.join(root, 'other/c.md'), path.join(root, 'other/d.md'));
 
     const kept = [];
-    const r = await reindex('keep', null, undefined, async (rel, before) => { kept.push([rel, before.content]); });
+    const r = await reindex('keep', null, undefined, { keep: async (rel, before) => { kept.push([rel, before.content]); } });
     assert.deepEqual(r, { total: 1, removed: 1 });
     // what the watcher missed still becomes history: the delete, then the change
     assert.deepEqual(kept, [['keep/b.md', 'bee'], ['keep/a.md', 'old text']]);
@@ -47,7 +47,9 @@ test('reindex re-reads changed files and drops gone ones, only under its prefix'
     assert.equal(indexedSource('keep/b.md'), null);
     assert.ok(indexedSource('other/c.md'), 'outside the prefix: left alone');
 
-    await reindex('');
+    const queued = [];
+    await reindex('', null, undefined, { queue: (rel, fn) => { queued.push(rel); return fn(); } });
+    assert.deepEqual(queued.sort(), ['keep/a.md', 'other/c.md', 'other/d.md'], 'each file waits its turn in the queue');
     assert.equal(indexedSource('other/c.md'), null);
     assert.equal(indexedSource('other/d.md').content, 'sea');
   } finally { rmSync(root, { recursive: true, force: true }); }
