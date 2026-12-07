@@ -50,7 +50,7 @@ export async function renamePath(p, name) {
   const open = state.currentPath && movedPath(state.currentPath, body.from, body.to);
   await loadTree();
   if (open) await openFile(open);
-  toast(`renamed to ${name}`);
+  toast(body.warning ? `renamed to ${name}, but ${body.warning}` : `renamed to ${name}`);
   return true;
 }
 

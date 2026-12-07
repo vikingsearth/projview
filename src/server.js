@@ -419,9 +419,17 @@ export async function startServer(root, { port = 4321, host = '127.0.0.1', store
         sendJson(res, { error: `could not rename: ${e.code || e.message}` }, 500);
         return;
       }
-      try { await store.renamePath(from, to); } catch { /* the rename itself landed */ }
+      // The file has its new name now. If the store fails, tell the client:
+      // the comments and history stay under the old path.
+      let warning;
+      try {
+        await store.renamePath(from, to);
+      } catch (e) {
+        console.error(`projview: rename ${from} -> ${to}: comments and history did not move (${e.message})`);
+        warning = 'comments and history did not move';
+      }
       broadcast('tree');
-      sendJson(res, { from, to, dir: isDir });
+      sendJson(res, { from, to, dir: isDir, ...(warning && { warning }) });
       return;
     }
 
