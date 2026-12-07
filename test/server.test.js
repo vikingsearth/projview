@@ -596,6 +596,12 @@ test('rename refuses paths, clashes, names projview would hide, and anything out
     linkSync(path.join(root, 'a.md'), path.join(root, 'b.md'));    // same inode, another name
     const r = await jpost(`http://127.0.0.1:${port}/api/rename`, { path: 'a.md', name: 'b.md' });
     assert.equal(r.status, 409, 'a hard link is a clash, not the file itself');
+    // a name that differs only in case: a second link on a case-sensitive disk
+    // (a clash), the file itself on a case-insensitive one (a rename)
+    let caseSensitive = true;
+    try { linkSync(path.join(root, 'a.md'), path.join(root, 'A.md')); } catch { caseSensitive = false; }
+    const c = await jpost(`http://127.0.0.1:${port}/api/rename`, { path: 'a.md', name: 'A.md' });
+    assert.equal(c.status, caseSensitive ? 409 : 200);
   }, { port: 42025 });
   await withRoot({ 'a.md': 'a' }, async ({ port }) => {
     const r = await jpost(`http://127.0.0.1:${port}/api/rename`, { path: 'a.md', name: 'z.md' });
