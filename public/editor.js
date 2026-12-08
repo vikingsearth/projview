@@ -9,6 +9,7 @@ import { toast } from './toast.js';
 import { runMermaid } from './mermaid.js';
 import { fileKind } from './icons.js';
 import { showHistory } from './history.js';
+import { wireSourceTools, toggleWrap, SVG_WRAP, SVG_LINES } from './sourcetools.js';
 
 const contentEl = $('content');
 const breadcrumbEl = $('breadcrumb');
@@ -100,7 +101,16 @@ async function startEditing(p) {
       `</div>` +
       `<div class="editor-notice" hidden></div>` +
       `<div class="editor-panes" style="--split:${readSplit()}%">` +
-        `<textarea class="editor-text" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>` +
+        `<div class="editor-source">` +
+          `<div class="editor-tools" role="toolbar" aria-label="source view">` +
+            `<button class="editor-tool" data-opt="wrap" title="word wrap (alt-z)" aria-label="word wrap">${SVG_WRAP}</button>` +
+            `<button class="editor-tool" data-opt="lines" title="line numbers" aria-label="line numbers">${SVG_LINES}</button>` +
+          `</div>` +
+          `<div class="editor-code">` +
+            `<div class="editor-gutter" aria-hidden="true"><div class="editor-gutter-in"></div></div>` +
+            `<textarea class="editor-text" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>` +
+          `</div>` +
+        `</div>` +
         `<div class="editor-divider" role="separator" aria-orientation="vertical" aria-label="resize editor and preview" tabindex="0" title="drag to resize · double-click to reset"></div>` +
         `<div class="editor-preview markdown-body"></div>` +
       `</div>` +
@@ -115,6 +125,7 @@ async function startEditing(p) {
   const previewEl = contentEl.querySelector('.editor-preview');
   textarea.addEventListener('input', () => { dirtyEl.hidden = !isDirty(); schedulePreview(p, textarea, previewEl); });
   textarea.addEventListener('scroll', () => syncScroll(textarea, previewEl));
+  wireSourceTools(contentEl.querySelector('.editor-source'), textarea);
   wireDivider(contentEl.querySelector('.editor-panes'), contentEl.querySelector('.editor-divider'));
   renderPreview(p, textarea, previewEl);
   textarea.addEventListener('keydown', onKey);
@@ -213,6 +224,7 @@ let tabMovesFocus = false;
 function onKey(e) {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
   if (e.key === 'Escape') { e.preventDefault(); cancel(); return; }
+  if (e.altKey && e.code === 'KeyZ') { e.preventDefault(); toggleWrap(); return; }
   // ctrl-m toggles Tab between indenting and moving focus (so the keyboard can leave)
   if (e.ctrlKey && e.key.toLowerCase() === 'm') {
     e.preventDefault();
