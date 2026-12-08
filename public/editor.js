@@ -133,6 +133,7 @@ async function startEditing(p) {
   contentEl.querySelector('[data-act="cancel"]').addEventListener('click', cancel);
   textarea.focus();
   textarea.setSelectionRange(0, 0);
+  textarea.scrollTop = 0;   // setting the value left the view at the end, and the caret move does not scroll back
 }
 
 /* ---------- live preview (right pane) ---------- */
