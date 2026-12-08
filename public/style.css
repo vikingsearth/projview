@@ -259,7 +259,18 @@ body {
 .crumb-copy svg { width: 13px; height: 13px; }
 .crumb-copy:hover { color: var(--text); background: var(--surface0); }
 
-#content { max-width: 880px; margin: 0 auto; padding: 30px 48px 90px; }
+#content { max-width: var(--content-width, 880px); margin: 0 auto; padding: 30px 48px 90px; }
+
+/* page-width grips (width.js): fixed over the card's side padding, shown on hover */
+.width-grip { position: fixed; z-index: 4; width: 10px; margin-left: -5px; cursor: col-resize; touch-action: none; }
+.width-grip::after {
+  content: ''; position: absolute; top: 25%; bottom: 25%; left: 4px; width: 2px; border-radius: 2px;
+  background: transparent; transition: background 0.12s ease;
+}
+.width-grip:hover::after, .width-grip:focus-visible::after,
+body.resizing-width .width-grip::after { background: var(--mauve); }
+.width-grip:focus { outline: none; }
+body.resizing-width { cursor: col-resize; user-select: none; }
 
 .empty-state {
   display: flex;
@@ -827,7 +838,7 @@ h1:hover > .cmt-head-add, h2:hover > .cmt-head-add, h3:hover > .cmt-head-add { o
 .view-switch button.on { background: var(--surface0); color: var(--text); }
 
 body.editing #toc, body.editing #toc-reopen, body.editing .cmt-fab, body.editing .cmt-drawer { display: none; }
-body.editing #content { max-width: none; padding-bottom: 30px; }
+body.editing #content { max-width: var(--content-width, none); padding-bottom: 30px; }
 body.editing .cmt-selchip { display: none; }
 
 .editor { display: flex; flex-direction: column; gap: 10px; height: calc(100vh - 120px); }
@@ -913,7 +924,7 @@ body.editing .cmt-selchip { display: none; }
 /* ---------------- history ---------------- */
 
 body.history #toc, body.history #toc-reopen { display: none !important; }
-body.history #content { max-width: none; padding-bottom: 30px; }
+body.history #content { max-width: var(--content-width, none); padding-bottom: 30px; }
 .history-view { display: flex; flex-direction: column; gap: 10px; height: calc(100vh - 120px); }
 .history-bar { display: flex; align-items: baseline; gap: 12px; font-size: 13px; }
 .history-name { color: var(--text); font-weight: 600; }
