@@ -872,14 +872,43 @@ body.editing .cmt-selchip { display: none; }
   .editor-panes { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 10px; }
   .editor-divider { display: none; }
 }
+/* source pane: a toolbar over the gutter + textarea, all in one card */
+.editor-source {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  background: var(--crust); border: 1px solid var(--surface0); border-radius: var(--radius);
+  overflow: hidden;
+}
+.editor-source:focus-within { border-color: var(--surface2); }
+.editor-tools {
+  display: flex; align-items: center; gap: 2px; padding: 3px 6px;
+  border-bottom: 1px solid var(--surface0);
+}
+.editor-tool {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 24px; padding: 0; border: none; border-radius: var(--radius-sm);
+  background: none; color: var(--overlay); cursor: pointer;
+}
+.editor-tool svg { width: 15px; height: 15px; }
+.editor-tool:hover { color: var(--text); background: var(--surface0); }
+.editor-tool.on { color: var(--mauve); background: color-mix(in srgb, var(--mauve) 14%, transparent); }
+.editor-code { flex: 1; min-height: 0; display: flex; }
+.editor-gutter {
+  display: none; flex: none; overflow: hidden; padding: 14px 10px 0 12px;
+  border-right: 1px solid var(--surface0);
+  font-family: var(--mono); font-size: 13px; line-height: 1.6;
+  color: var(--overlay); opacity: 0.7; text-align: right; user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.editor-code.lines .editor-gutter { display: block; }
+.editor-gutter-in { will-change: transform; }
 .editor-text {
-  width: 100%; height: 100%; min-width: 0; resize: none;
-  background: var(--crust); color: var(--text);
-  border: 1px solid var(--surface0); border-radius: var(--radius);
+  flex: 1; height: 100%; min-width: 0; resize: none;
+  background: none; color: var(--text); border: none;
   padding: 14px 16px; font-family: var(--mono); font-size: 13px; line-height: 1.6; tab-size: 2;
   white-space: pre; overflow: auto;
 }
-.editor-text:focus { outline: none; border-color: var(--surface2); }
+.editor-code.wrap .editor-text { white-space: pre-wrap; overflow-wrap: break-word; }
+.editor-text:focus { outline: none; }
 
 /* ---------------- history ---------------- */
 
