@@ -225,7 +225,8 @@ let tabMovesFocus = false;
 function onKey(e) {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
   if (e.key === 'Escape') { e.preventDefault(); cancel(); return; }
-  if (e.altKey && e.code === 'KeyZ') { e.preventDefault(); toggleWrap(); return; }
+  // AltGr reports ctrl + alt, and types characters such as ż: leave those to the text
+  if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyZ') { e.preventDefault(); toggleWrap(); return; }
   // ctrl-m toggles Tab between indenting and moving focus (so the keyboard can leave)
   if (e.ctrlKey && e.key.toLowerCase() === 'm') {
     e.preventDefault();
