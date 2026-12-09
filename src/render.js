@@ -34,6 +34,40 @@ md.renderer.rules.fence = (tokens, idx, options, env, self) => {
   return defaultFence(tokens, idx, options, env, self);
 };
 
+// YAML frontmatter: a `---` line at the very top of the file, closed by a
+// `---` or `...` line. A block rule, not a strip before render, so the parse
+// that tags raw-view headings sees it too. Without it, the closing `---`
+// under a line of text makes that text a setext heading. Not closed = not
+// frontmatter, so the file renders as before.
+const FENCE_OPEN = /^---[ \t]*$/;
+const FENCE_CLOSE = /^(?:---|\.\.\.)[ \t]*$/;
+md.block.ruler.before('hr', 'front_matter', (state, startLine, endLine, silent) => {
+  if (startLine !== 0 || state.parentType !== 'root') return false;
+  const raw = (n) => state.src.slice(state.bMarks[n], state.eMarks[n]);
+  if (!FENCE_OPEN.test(raw(0))) return false;
+  let end = 1;
+  while (end < endLine && !FENCE_CLOSE.test(raw(end))) end++;
+  if (end >= endLine) return false;
+  if (silent) return true;
+  const token = state.push('front_matter', '', 0);
+  token.content = state.getLines(1, end, 0, true);
+  token.map = [0, end + 1];
+  token.block = true;
+  state.line = end + 1;
+  return true;
+});
+
+// Shown exactly as written, as .yaml files are: highlighted, in a block that
+// folds away. The summary counts the top-level keys.
+const TOP_KEY = /^(?!-|#)\S[^:]*:(?:\s|$)/;
+md.renderer.rules.front_matter = (tokens, idx) => {
+  const yaml = tokens[idx].content;
+  const keys = yaml.split('\n').filter((l) => TOP_KEY.test(l)).length;
+  const label = keys === 1 ? '1 key' : `${keys} keys`;
+  const code = hljs.highlight(yaml.replace(/\n$/, ''), { language: 'yaml', ignoreIllegals: true }).value;
+  return `<details class="frontmatter" open><summary>frontmatter · ${label}</summary><pre class="hljs"><code>${code}</code></pre></details>\n`;
+};
+
 // kebab-case slug from heading text, stripped of punctuation.
 function slugify(text) {
   return text
