@@ -27,6 +27,10 @@ export function wireSourceTools(sourceEl, textarea) {
   const opts = { wrap: readOpt('wrap'), lines: readOpt('lines') };
   let shownCount = -1;
   let frame = 0;
+  // wrap mode: the lines and row heights last measured, and the text width
+  // they were measured at. A new width makes every line wrap differently.
+  let measured = { lines: [], heights: [], width: -1 };
+  let applied = [];   // the height last written to each gutter row ('' = one line)
 
   // The gutter's rows. Without wrap every line is one row high, so the rows
   // change only when the line count does. With wrap, each row takes the
@@ -37,16 +41,43 @@ export function wireSourceTools(sourceEl, textarea) {
     const lines = textarea.value.split('\n');
     if (lines.length !== shownCount) {
       shownCount = lines.length;
+      applied = [];
       gutterIn.replaceChildren(...lines.map((_, i) => {
         const row = document.createElement('div');
         row.textContent = String(i + 1);
         return row;
       }));
     }
-    const heights = opts.wrap ? measureRows(textarea, lines) : null;
+    const heights = opts.wrap ? wrappedHeights(lines) : null;
     const rows = gutterIn.children;
-    for (let i = 0; i < rows.length; i++) rows[i].style.height = heights ? `${heights[i]}px` : '';
+    for (let i = 0; i < rows.length; i++) {
+      const h = heights ? `${heights[i]}px` : '';
+      if (applied[i] !== h) { rows[i].style.height = h; applied[i] = h; }
+    }
     follow();
+  };
+
+  // Measure only the lines between the unchanged start and the unchanged end
+  // of the text. A keystroke changes one line, so a large file stays fast.
+  const wrappedHeights = (lines) => {
+    const width = textWidth(textarea);
+    if (width !== measured.width) {
+      measured = { lines, heights: measureRows(textarea, lines, width), width };
+      return measured.heights;
+    }
+    const old = measured.lines;
+    const most = Math.min(old.length, lines.length);
+    let head = 0;
+    while (head < most && old[head] === lines[head]) head++;
+    let tail = 0;
+    while (tail < most - head && old[old.length - 1 - tail] === lines[lines.length - 1 - tail]) tail++;
+    const heights = [
+      ...measured.heights.slice(0, head),
+      ...measureRows(textarea, lines.slice(head, lines.length - tail), width),
+      ...measured.heights.slice(measured.heights.length - tail)
+    ];
+    measured = { lines, heights, width };
+    return heights;
   };
   const schedule = () => { if (!frame) frame = requestAnimationFrame(paint); };
   const follow = () => { gutterIn.style.transform = `translateY(${-textarea.scrollTop}px)`; };
@@ -69,10 +100,14 @@ export function wireSourceTools(sourceEl, textarea) {
   }
   textarea.addEventListener('input', schedule);
   textarea.addEventListener('scroll', follow);
-  // a narrower pane wraps lines onto more rows
+  // A narrower pane wraps lines onto more rows. A new width measures every
+  // line, so wait until a drag of the split or the page width stops.
+  let resizeTimer = 0;
   const ro = new ResizeObserver(() => {
     if (!textarea.isConnected) { ro.disconnect(); return; }   // the editor closed
-    if (opts.wrap) schedule();
+    if (!opts.wrap) return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(schedule, 120);
   });
   ro.observe(textarea);
 
@@ -81,12 +116,18 @@ export function wireSourceTools(sourceEl, textarea) {
   set('lines', opts.lines);
 }
 
+// The width that the textarea's text wraps at.
+function textWidth(textarea) {
+  const cs = getComputedStyle(textarea);
+  return textarea.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+}
+
 // The height of each line as the textarea wraps it. The mirror copies the
 // textarea's font and text width, holds one block per line, and is removed
 // after it is measured.
-function measureRows(textarea, lines) {
+function measureRows(textarea, lines, width) {
+  if (!lines.length) return [];
   const cs = getComputedStyle(textarea);
-  const width = textarea.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const mirror = document.createElement('div');
   Object.assign(mirror.style, {
     position: 'absolute', visibility: 'hidden', left: '-9999px', top: '0',
