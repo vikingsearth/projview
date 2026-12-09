@@ -117,9 +117,15 @@ export function wireSourceTools(sourceEl, textarea) {
 }
 
 // The width that the textarea's text wraps at.
+// clientWidth is rounded to a whole pixel, but the split can give the textarea
+// a fractional width. Start from the real width, then remove the borders, the
+// scrollbar and the padding, so the mirror wraps at the same place.
 function textWidth(textarea) {
   const cs = getComputedStyle(textarea);
-  return textarea.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const borders = parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+  const scrollbar = textarea.offsetWidth - textarea.clientWidth - borders;
+  const padding = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+  return textarea.getBoundingClientRect().width - borders - scrollbar - padding;
 }
 
 // The height of each line as the textarea wraps it. The mirror copies the
