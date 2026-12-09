@@ -7,6 +7,8 @@
 export const SVG_WRAP = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><path d="M3 12h15a3 3 0 0 1 0 6h-4"/><polyline points="16 16 14 18 16 20"/><line x1="3" y1="18" x2="10" y2="18"/></svg>`;
 export const SVG_LINES = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>`;
 
+import { unchangedEnds } from './linediff.js';
+
 const KEYS = { wrap: 'pv-editor-wrap', lines: 'pv-editor-lines' };
 const DEFAULTS = { wrap: false, lines: true };
 
@@ -65,12 +67,7 @@ export function wireSourceTools(sourceEl, textarea) {
       measured = { lines, heights: measureRows(textarea, lines, width), width };
       return measured.heights;
     }
-    const old = measured.lines;
-    const most = Math.min(old.length, lines.length);
-    let head = 0;
-    while (head < most && old[head] === lines[head]) head++;
-    let tail = 0;
-    while (tail < most - head && old[old.length - 1 - tail] === lines[lines.length - 1 - tail]) tail++;
+    const { head, tail } = unchangedEnds(measured.lines, lines);
     const heights = [
       ...measured.heights.slice(0, head),
       ...measureRows(textarea, lines.slice(head, lines.length - tail), width),
