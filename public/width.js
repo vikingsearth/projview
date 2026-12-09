@@ -39,9 +39,11 @@ function apply(w) {
 
 // The width to keep when a drag puts the card's edges `wanted` px apart.
 // `room` is the most the viewer can show. Near the edge it snaps to FULL, so
-// a full-width card stays full in a wider window later.
+// a full-width card stays full in a wider window later. A narrow viewer has no
+// room for both the snap zone and the minimum width, so it never snaps there:
+// a drag on a small screen must not make the card full on a large one.
 function widthFromDrag(wanted, room) {
-  if (wanted >= room - SNAP) return FULL;
+  if (room - SNAP > MIN_WIDTH && wanted >= room - SNAP) return FULL;
   return Math.max(wanted, MIN_WIDTH);
 }
 
