@@ -323,6 +323,19 @@ body.resizing-width { cursor: col-resize; user-select: none; }
 }
 .markdown-body pre code { background: none; padding: 0; color: inherit; font-size: 0.86em; }
 
+/* YAML frontmatter: a quiet fold above the document, its YAML as written */
+.markdown-body details.frontmatter { margin: 0 0 1.4em; }
+.markdown-body details.frontmatter summary {
+  cursor: pointer;
+  width: fit-content;
+  font-family: var(--mono);
+  font-size: 0.8em;
+  color: var(--subtext);
+  user-select: none;
+}
+.markdown-body details.frontmatter summary:hover { color: var(--text); }
+.markdown-body details.frontmatter pre { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 .markdown-body blockquote {
   margin: 1em 0;
   padding: 4px 18px;
