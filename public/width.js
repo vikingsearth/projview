@@ -99,14 +99,18 @@ for (const g of grips) {
       moved = true;
       apply(px);
     };
+    // Remove all three listeners here. { once: true } removes only the one
+    // that fires, so the other would stay and replay this save later.
     const up = () => {
       g.removeEventListener('pointermove', move);
+      g.removeEventListener('pointerup', up);
+      g.removeEventListener('pointercancel', up);
       document.body.classList.remove('resizing-width');
       if (moved) saveWidth(mode, px);
     };
     g.addEventListener('pointermove', move);
-    g.addEventListener('pointerup', up, { once: true });
-    g.addEventListener('pointercancel', up, { once: true });
+    g.addEventListener('pointerup', up);
+    g.addEventListener('pointercancel', up);
   });
   g.addEventListener('dblclick', () => { saveWidth(modeNow(), null); apply(null); });
   g.addEventListener('keydown', (e) => {
