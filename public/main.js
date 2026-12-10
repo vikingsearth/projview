@@ -15,6 +15,7 @@ import { refreshFind } from './find.js';
 import './comments.js';
 import './editor.js';
 import './width.js';
+import './frontmatter.js';
 
 // browser back / forward
 window.addEventListener('hashchange', () => {
