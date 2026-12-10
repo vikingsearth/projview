@@ -202,3 +202,18 @@ test('the raw view outline ignores frontmatter and keeps heading lines right', (
   assert.match(html, /id="L9"/);
   assert.doesNotMatch(html, /id="L10"/);
 });
+
+test('a file that opens with a horizontal rule keeps its first section', () => {
+  const html = renderMarkdown('---\n# Title\n\nSome text with a [link](a.md).\n\n---\n\nmore\n');
+  assert.doesNotMatch(html, /frontmatter/);
+  assert.match(html, /<h1[^>]*>Title<\/h1>/);
+  assert.match(html, /<a href="a.md">link<\/a>/);
+  // a list between two rules is markdown, not a YAML list
+  assert.doesNotMatch(renderMarkdown('---\n- a\n- b\n---\n'), /frontmatter/);
+});
+
+test('frontmatter after a BOM, empty frontmatter, and comments in it', () => {
+  assert.match(renderMarkdown('﻿---\na: 1\n---\n# x\n'), /frontmatter · 1 key</);
+  assert.match(renderMarkdown('---\n---\n# x\n'), /<summary>frontmatter<\/summary>/);
+  assert.match(renderMarkdown('---\n# about\ntitle: x\ndesc: |\n  line: one\n---\n'), /frontmatter · 2 keys</);
+});
