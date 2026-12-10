@@ -170,3 +170,50 @@ test('markdown can\'t carry tags that act on the page (meta refresh, base, link)
   assert.doesNotMatch(html, /<(meta|base|link)\b/i);
   assert.match(html, /<code>&lt;meta&gt;<\/code>/);
 });
+
+const FM = '---\ntitle: "Plan"\ntags:\n  - a\n  - b\ngenerated:\n  by: me\n---\n\n# Body\n';
+
+test('frontmatter renders as a folding YAML block, not as body text', () => {
+  const html = renderMarkdown(FM);
+  assert.match(html, /^<details class="frontmatter" open><summary>frontmatter · 3 keys<\/summary><pre class="hljs">/);
+  assert.match(html, /<h1[^>]*id="pv-body"/);
+  assert.doesNotMatch(html, /<hr/);
+  assert.doesNotMatch(html, /<h2/);   // the closing --- under text is not a setext heading
+});
+
+test('frontmatter keeps its YAML as written and escapes it', () => {
+  const html = renderMarkdown('---\nnote: <b>x</b>\n...\ntext\n');
+  assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/);
+  assert.match(html, /frontmatter · 1 key</);
+  assert.match(html, /<p>text<\/p>/);
+});
+
+test('a --- that is not closed, or not at the top, is not frontmatter', () => {
+  assert.doesNotMatch(renderMarkdown('---\ntitle: x\n'), /frontmatter/);
+  assert.doesNotMatch(renderMarkdown('intro\n\n---\na: b\n---\n'), /frontmatter/);
+  assert.doesNotMatch(renderMarkdown('> ---\n> a: b\n> ---\n'), /frontmatter/);
+});
+
+test('the raw view outline ignores frontmatter and keeps heading lines right', () => {
+  const html = renderSource('.md', FM);
+  assert.equal((html.match(/data-toc=/g) || []).length, 1);
+  assert.match(html, /<span class="cl"[^>]*id="pv-body" data-toc="h1"/);
+  // the heading is source line 10, so lines 1-9 keep their L ids
+  assert.match(html, /id="L9"/);
+  assert.doesNotMatch(html, /id="L10"/);
+});
+
+test('a file that opens with a horizontal rule keeps its first section', () => {
+  const html = renderMarkdown('---\n# Title\n\nSome text with a [link](a.md).\n\n---\n\nmore\n');
+  assert.doesNotMatch(html, /frontmatter/);
+  assert.match(html, /<h1[^>]*>Title<\/h1>/);
+  assert.match(html, /<a href="a.md">link<\/a>/);
+  // a list between two rules is markdown, not a YAML list
+  assert.doesNotMatch(renderMarkdown('---\n- a\n- b\n---\n'), /frontmatter/);
+});
+
+test('frontmatter after a BOM, empty frontmatter, and comments in it', () => {
+  assert.match(renderMarkdown('﻿---\na: 1\n---\n# x\n'), /frontmatter · 1 key</);
+  assert.match(renderMarkdown('---\n---\n# x\n'), /<summary>frontmatter<\/summary>/);
+  assert.match(renderMarkdown('---\n# about\ntitle: x\ndesc: |\n  line: one\n---\n'), /frontmatter · 2 keys</);
+});
