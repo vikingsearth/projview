@@ -38,9 +38,27 @@ md.renderer.rules.fence = (tokens, idx, options, env, self) => {
 // `---` or `...` line. A block rule, not a strip before render, so the parse
 // that tags raw-view headings sees it too. Without it, the closing `---`
 // under a line of text makes that text a setext heading. Not closed = not
-// frontmatter, so the file renders as before.
-const FENCE_OPEN = /^---[ \t]*$/;
+// frontmatter, so the file renders as before. A leading BOM is allowed:
+// markdown-it keeps it.
+const FENCE_OPEN = /^\uFEFF?---[ \t]*$/;
 const FENCE_CLOSE = /^(?:---|\.\.\.)[ \t]*$/;
+const TOP_KEY = /^(?!-|#)\S[^:]*:(?:\s|$)/;
+
+// A file can also start with a horizontal rule and have another one lower
+// down. Take the block as frontmatter only if it reads as YAML: every line
+// that starts at column 0 is a key, a comment or blank, and there is at least
+// one key. An empty block is frontmatter too. A `# heading` reads as a YAML
+// comment, so it does not count as a key.
+function looksLikeYaml(lines) {
+  let keys = 0;
+  for (const l of lines) {
+    if (!l.trim() || /^[ \t]/.test(l) || l.startsWith('#')) continue;
+    if (!TOP_KEY.test(l)) return false;
+    keys++;
+  }
+  return keys > 0 || lines.every((l) => !l.trim());
+}
+
 md.block.ruler.before('hr', 'front_matter', (state, startLine, endLine, silent) => {
   if (startLine !== 0 || state.parentType !== 'root') return false;
   const raw = (n) => state.src.slice(state.bMarks[n], state.eMarks[n]);
@@ -48,6 +66,9 @@ md.block.ruler.before('hr', 'front_matter', (state, startLine, endLine, silent) 
   let end = 1;
   while (end < endLine && !FENCE_CLOSE.test(raw(end))) end++;
   if (end >= endLine) return false;
+  const lines = [];
+  for (let n = 1; n < end; n++) lines.push(raw(n));
+  if (!looksLikeYaml(lines)) return false;
   if (silent) return true;
   const token = state.push('front_matter', '', 0);
   token.content = state.getLines(1, end, 0, true);
@@ -58,14 +79,17 @@ md.block.ruler.before('hr', 'front_matter', (state, startLine, endLine, silent) 
 });
 
 // Shown exactly as written, as .yaml files are: highlighted, in a block that
-// folds away. The summary counts the top-level keys.
-const TOP_KEY = /^(?!-|#)\S[^:]*:(?:\s|$)/;
+// folds away. The summary counts the top-level keys. Large YAML is not
+// highlighted, as in the code view. The client keeps the fold open or closed
+// across renders (frontmatter.js).
 md.renderer.rules.front_matter = (tokens, idx) => {
-  const yaml = tokens[idx].content;
+  const yaml = tokens[idx].content.replace(/\n$/, '');
   const keys = yaml.split('\n').filter((l) => TOP_KEY.test(l)).length;
-  const label = keys === 1 ? '1 key' : `${keys} keys`;
-  const code = hljs.highlight(yaml.replace(/\n$/, ''), { language: 'yaml', ignoreIllegals: true }).value;
-  return `<details class="frontmatter" open><summary>frontmatter · ${label}</summary><pre class="hljs"><code>${code}</code></pre></details>\n`;
+  const label = keys === 0 ? '' : keys === 1 ? ' · 1 key' : ` · ${keys} keys`;
+  const code = yaml.length <= HIGHLIGHT_LIMIT
+    ? hljs.highlight(yaml, { language: 'yaml', ignoreIllegals: true }).value
+    : escapeHtml(yaml);
+  return `<details class="frontmatter" open><summary>frontmatter${label}</summary><pre class="hljs"><code>${code}</code></pre></details>\n`;
 };
 
 // kebab-case slug from heading text, stripped of punctuation.
